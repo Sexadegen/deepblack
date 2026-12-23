@@ -21,7 +21,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#1b1d1b}
 <h1>DeepBlack Market</h1>
 <p id="status">Loading…</p>
 <details open><summary>Style overview (click a row to filter)</summary><div class="scroll"><table>
-<thead><tr><th>Style</th><th>Main style</th><th>≥50%</th><th>≥90%</th><th>Owners</th><th>Listed</th><th>Floor (ETH)</th></tr></thead><tbody id="overview"></tbody></table></div></details>
+<thead><tr><th>Style</th><th>Main style</th><th>≥50%</th><th>≥90%</th><th>Owners</th><th>Avg 2024</th><th>Avg 2025</th><th>Avg 2026</th><th>Listed</th><th>Floor (ETH)</th></tr></thead><tbody id="overview"></tbody></table></div></details>
 <div class="controls">
 <select id="style"><option value="">All styles</option></select>
 <select id="mode"><option value="main">As main style</option><option value="any">Anywhere in top 3</option></select>
@@ -37,6 +37,17 @@ const $=id=>document.getElementById(id);
 let data,listings={},sales={},shown=60;
 const eth=l=>l&&['ETH','WETH'].includes(l.currency)?l.price:Infinity;
 const share=(t,s)=>s?(t.t.find(x=>x[0]===s)?.[1]??0):t.t[0][1];
+const londonYear=ts=>+new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric'}).format(new Date(ts*1000));
+function avgEth(style,year){
+  const prices=[];
+  for(const t of data.tokens){
+    if(t.t[0][0]!==style)continue;
+    for(const sale of sales[t.id]||[]){
+      if(['ETH','WETH'].includes(sale.currency)&&londonYear(sale.timestamp)===year)prices.push(sale.price);
+    }
+  }
+  return prices.length?+(prices.reduce((a,b)=>a+b,0)/prices.length).toFixed(4):'–';
+}
 
 function overview(){
   $('overview').replaceChildren(...data.styles.map(s=>{
@@ -45,7 +56,7 @@ function overview(){
     const floor=Math.min(...sale.map(t=>eth(listings[t.id])));
     const tr=document.createElement('tr');
     for(const v of [s,main.length,main.filter(t=>t.t[0][1]>=50).length,main.filter(t=>t.t[0][1]>=90).length,
-      new Set(main.map(t=>t.o)).size,sale.length,isFinite(floor)?+floor.toFixed(4):'–'])
+      new Set(main.map(t=>t.o)).size,avgEth(s,2024),avgEth(s,2025),avgEth(s,2026),sale.length,isFinite(floor)?+floor.toFixed(4):'–'])
       tr.insertCell().textContent=v;
     tr.onclick=()=>{$('style').value=s;$('mode').value='main';shown=60;render()};
     return tr;
