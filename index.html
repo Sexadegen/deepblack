@@ -1,0 +1,98 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeepBlack Market</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;background:#101110;color:#e8e6e1;font:15px/1.5 system-ui,sans-serif;padding:24px 16px;max-width:1200px;margin:auto}
+h1{margin:0;font-size:26px}p{color:#9a988f;margin:4px 0 16px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0}
+select,input,button{background:#1b1d1b;color:inherit;border:1px solid #333630;border-radius:6px;padding:7px 10px;font:inherit}
+input[type=number]{width:80px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.card{background:#171917;border-radius:8px;overflow:hidden}
+.card img{width:100%;aspect-ratio:1;object-fit:cover;display:block;background:#222}
+.card div{padding:10px;font-size:13px}.card a{color:inherit}
+.price{font-size:16px;font-weight:600;color:#d8c58a}
+details{margin:12px 0}summary{cursor:pointer}
+.scroll{overflow-x:auto}table{border-collapse:collapse;font-size:13px}
+td,th{padding:5px 12px;text-align:right;border-bottom:1px solid #282a27}td:first-child,th:first-child{text-align:left}
+tbody tr{cursor:pointer}tbody tr:hover{background:#1b1d1b}
+</style></head><body>
+<h1>DeepBlack Market</h1>
+<p id="status">Loading…</p>
+<details open><summary>Style overview (click a row to filter)</summary><div class="scroll"><table>
+<thead><tr><th>Style</th><th>Main style</th><th>≥50%</th><th>≥90%</th><th>Owners</th><th>Listed</th><th>Floor (ETH)</th></tr></thead><tbody id="overview"></tbody></table></div></details>
+<div class="controls">
+<select id="style"><option value="">All styles</option></select>
+<select id="mode"><option value="main">As main style</option><option value="any">Anywhere in top 3</option></select>
+<label>Min share % <input id="min" type="number" min="0" max="100" value="0"></label>
+<label><input id="listed" type="checkbox"> Listed only</label>
+<select id="sort"><option value="id">Token ID</option><option value="price">Price: low to high</option><option value="share">Share: high to low</option></select>
+<input id="token" type="number" placeholder="Token #">
+</div>
+<p id="count"></p><div id="grid"></div><p><button id="more">Show more</button></p>
+<script>
+const IMG='https://arweave.net/c3xsLGwgLX3QbMAo7Oi5KXXSn99lqpop24707ZQl3RM/';
+const $=id=>document.getElementById(id);
+let data,listings={},shown=60;
+const eth=l=>l&&['ETH','WETH'].includes(l.currency)?l.price:Infinity;
+const share=(t,s)=>s?(t.t.find(x=>x[0]===s)?.[1]??0):t.t[0][1];
+
+function overview(){
+  $('overview').replaceChildren(...data.styles.map(s=>{
+    const main=data.tokens.filter(t=>t.t[0][0]===s);
+    const sale=main.filter(t=>listings[t.id]);
+    const floor=Math.min(...sale.map(t=>eth(listings[t.id])));
+    const tr=document.createElement('tr');
+    for(const v of [s,main.length,main.filter(t=>t.t[0][1]>=50).length,main.filter(t=>t.t[0][1]>=90).length,
+      new Set(main.map(t=>t.o)).size,sale.length,isFinite(floor)?+floor.toFixed(4):'–'])
+      tr.insertCell().textContent=v;
+    tr.onclick=()=>{$('style').value=s;$('mode').value='main';shown=60;render()};
+    return tr;
+  }));
+}
+function render(){
+  const s=$('style').value,any=$('mode').value==='any',min=+$('min').value,id=$('token').value;
+  let list=data.tokens.filter(t=>id!==''?t.id===+id:
+    (!s||(any?share(t,s)>0:t.t[0][0]===s))&&share(t,s)>=min&&(!$('listed').checked||listings[t.id]));
+  const by=$('sort').value;
+  list.sort((a,b)=>by==='price'?(eth(listings[a.id])-eth(listings[b.id])||a.id-b.id):
+    by==='share'?share(b,s)-share(a,s)||a.id-b.id:a.id-b.id);
+  $('count').textContent=list.length.toLocaleString()+' paintings';
+  $('more').hidden=list.length<=shown;
+  $('grid').replaceChildren(...list.slice(0,shown).map(t=>{
+    const l=listings[t.id],card=document.createElement('article');card.className='card';
+    card.innerHTML=`<img loading="lazy" src="${IMG}${t.id}.png" alt="DeepBlack #${t.id}"><div><a target="_blank" rel="noopener" href="https://opensea.io/item/ethereum/${data.contract}/${t.id}">#${t.id} on OpenSea</a><div class="info" style="padding:4px 0"></div></div>`;
+    const info=card.querySelector('.info');
+    const line=(text,cls)=>{const d=document.createElement('span');d.style.display='block';d.textContent=text;if(cls)d.className=cls;info.append(d)};
+    if(l)line(`${+l.price.toFixed(4)} ${l.currency}`,'price');
+    t.t.filter(x=>x[1]>0).forEach(([n,v])=>line(`${n} ${v}%`));
+    return card;
+  }));
+}
+async function loadListings(){
+  try{
+    const r=await fetch('listings.php',{cache:'no-store'});
+    if(!r.ok)throw new Error('listings.php failed (check PHP and your key)');
+    const j=await r.json();
+    const old=Date.now()-Date.parse(j.updated)>30*60000;
+    const now=Date.now()/1000;
+    j.listings=Object.fromEntries(Object.entries(j.listings).filter(([,l])=>!l.ends||l.ends>now));
+    listings=j.listings;
+    $('status').textContent=`${Object.keys(listings).length} listed on OpenSea, updated ${new Date(j.updated).toLocaleString()}${old?' (stale: refresh may be failing)':''}. Owner counts are from block ${data.block}.`;
+  }catch(e){$('status').textContent='Listings unavailable: '+e.message}
+  overview();render();
+}
+(async()=>{
+  data=await (await fetch('data.json')).json();
+  for(const s of data.styles)$('style').add(new Option(s,s));
+  for(const i of ['style','mode','min','listed','sort','token'])$(i).addEventListener('input',()=>{shown=60;render()});
+  $('listed').addEventListener('change',e=>{
+    if(e.target.checked)$('sort').value='price';
+    else if($('sort').value==='price')$('sort').value='id';
+    render();
+  });
+  $('more').onclick=()=>{shown+=60;render()};
+  await loadListings();
+  setInterval(loadListings,300000);
+})();
+</script></body></html>
