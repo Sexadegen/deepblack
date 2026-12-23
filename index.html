@@ -12,6 +12,7 @@ input[type=number]{width:80px}
 .card img{width:100%;aspect-ratio:1;object-fit:cover;display:block;background:#222}
 .card div{padding:10px;font-size:13px}.card a{color:inherit}
 .price{font-size:16px;font-weight:600;color:#d8c58a}
+.sale{color:#c8c4b8}.sale small{display:block;color:#9a988f}
 details{margin:12px 0}summary{cursor:pointer}
 .scroll{overflow-x:auto}table{border-collapse:collapse;font-size:13px}
 td,th{padding:5px 12px;text-align:right;border-bottom:1px solid #282a27}td:first-child,th:first-child{text-align:left}
@@ -33,7 +34,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#1b1d1b}
 <script>
 const IMG='https://arweave.net/c3xsLGwgLX3QbMAo7Oi5KXXSn99lqpop24707ZQl3RM/';
 const $=id=>document.getElementById(id);
-let data,listings={},shown=60;
+let data,listings={},sales={},shown=60;
 const eth=l=>l&&['ETH','WETH'].includes(l.currency)?l.price:Infinity;
 const share=(t,s)=>s?(t.t.find(x=>x[0]===s)?.[1]??0):t.t[0][1];
 
@@ -65,9 +66,42 @@ function render(){
     const info=card.querySelector('.info');
     const line=(text,cls)=>{const d=document.createElement('span');d.style.display='block';d.textContent=text;if(cls)d.className=cls;info.append(d)};
     if(l)line(`${+l.price.toFixed(4)} ${l.currency}`,'price');
+    const history=sales[t.id]||[];
+    if(history.length){
+      const last=history[0];
+      const sale=document.createElement('span');
+      sale.className='sale';
+      sale.style.display='block';
+      sale.textContent=`Last sale ${+last.price.toFixed(4)} ${last.currency}`;
+      const when=document.createElement('small');
+      when.textContent=`${new Date(last.timestamp*1000).toLocaleDateString()} · ${history.length} sale${history.length===1?'':'s'}`;
+      sale.append(when);
+      info.append(sale);
+      if(id!=='')history.slice(1).forEach(s=>{
+        const row=document.createElement('small');
+        row.style.display='block';
+        row.textContent=`${+s.price.toFixed(4)} ${s.currency} · ${new Date(s.timestamp*1000).toLocaleDateString()}`;
+        info.append(row);
+      });
+    }
     t.t.filter(x=>x[1]>0).forEach(([n,v])=>line(`${n} ${v}%`));
     return card;
   }));
+}
+async function loadSales(){
+  try{
+    const r=await fetch('sales.json',{cache:'no-store'});
+    if(!r.ok)throw new Error('sales.json missing');
+    const j=await r.json();
+    sales=j.sales||{};
+  }catch(e){sales={}}
+  try{
+    const r=await fetch('sales.php',{cache:'no-store'});
+    if(r.ok){
+      const j=await r.json();
+      if(j.sales)sales=j.sales;
+    }
+  }catch(e){}
 }
 async function loadListings(){
   try{
@@ -92,6 +126,7 @@ async function loadListings(){
     render();
   });
   $('more').onclick=()=>{shown+=60;render()};
+  await loadSales();
   await loadListings();
   setInterval(loadListings,300000);
 })();
