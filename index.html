@@ -13,6 +13,7 @@ input[type=number]{width:80px}
 .card div{padding:10px;font-size:13px}.card a{color:inherit}
 .price{font-size:16px;font-weight:600;color:#d8c58a}
 .sale{color:#c8c4b8}.sale small{display:block;color:#9a988f}
+.mint{color:#9a988f}
 details{margin:12px 0}summary{cursor:pointer}
 .scroll{overflow-x:auto}table{border-collapse:collapse;font-size:13px}
 td,th{padding:5px 12px;text-align:right;border-bottom:1px solid #282a27}td:first-child,th:first-child{text-align:left}
@@ -27,9 +28,10 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#1b1d1b}
 <select id="mode"><option value="main">As main style</option><option value="any">Anywhere in top 3</option></select>
 <label>Min share % <input id="min" type="number" min="0" max="100" value="0"></label>
 <label><input id="listed" type="checkbox"> Listed only</label>
-<select id="sort"><option value="id">Token ID</option><option value="price">Price: low to high</option><option value="share">Share: high to low</option></select>
+<select id="sort"><option value="id">Token ID</option><option value="price">Price: low to high</option><option value="mint">Mint date: earliest first</option><option value="share">Share: high to low</option></select>
 <input id="token" type="number" placeholder="Token #">
 </div>
+<p id="sortnote" hidden>Price sort uses the current ETH or WETH listing price, low to high. Unlisted paintings, and listings in other currencies, come after those listings, then by token ID.</p>
 <p id="count"></p><div id="grid"></div><p><button id="more">Show more</button></p>
 <script>
 const IMG='https://arweave.net/c3xsLGwgLX3QbMAo7Oi5KXXSn99lqpop24707ZQl3RM/';
@@ -37,6 +39,7 @@ const $=id=>document.getElementById(id);
 let data,listings={},sales={},shown=60;
 const eth=l=>l&&['ETH','WETH'].includes(l.currency)?l.price:Infinity;
 const share=(t,s)=>s?(t.t.find(x=>x[0]===s)?.[1]??0):t.t[0][1];
+const mintDate=m=>{const [y,mo,d]=String(m||'').split('-').map(Number);return y&&mo&&d?new Date(y,mo-1,d).toLocaleDateString():''};
 const londonYear=ts=>+new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric'}).format(new Date(ts*1000));
 function avgEth(style,year){
   const prices=[];
@@ -67,7 +70,11 @@ function render(){
   let list=data.tokens.filter(t=>id!==''?t.id===+id:
     (!s||(any?share(t,s)>0:t.t[0][0]===s))&&share(t,s)>=min&&(!$('listed').checked||listings[t.id]));
   const by=$('sort').value;
+  $('sortnote').hidden=by!=='price';
+  // Price: ETH/WETH listings low to high; unlisted and other currencies after them, then token ID.
+  // Mint date: data.json field m, earliest first, then token ID.
   list.sort((a,b)=>by==='price'?(eth(listings[a.id])-eth(listings[b.id])||a.id-b.id):
+    by==='mint'?(a.m<b.m?-1:a.m>b.m?1:a.id-b.id):
     by==='share'?share(b,s)-share(a,s)||a.id-b.id:a.id-b.id);
   $('count').textContent=list.length.toLocaleString()+' paintings';
   $('more').hidden=list.length<=shown;
@@ -76,6 +83,7 @@ function render(){
     card.innerHTML=`<img loading="lazy" src="${IMG}${t.id}.png" alt="DeepBlack #${t.id}"><div><a target="_blank" rel="noopener" href="https://opensea.io/item/ethereum/${data.contract}/${t.id}">#${t.id} on OpenSea</a><div class="info" style="padding:4px 0"></div></div>`;
     const info=card.querySelector('.info');
     const line=(text,cls)=>{const d=document.createElement('span');d.style.display='block';d.textContent=text;if(cls)d.className=cls;info.append(d)};
+    if(t.m)line(`Minted ${mintDate(t.m)}`,'mint');
     if(l)line(`${+l.price.toFixed(4)} ${l.currency}`,'price');
     const history=sales[t.id]||[];
     if(history.length){
