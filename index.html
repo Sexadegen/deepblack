@@ -14,6 +14,8 @@ input[type=number]{width:80px}
 .price{font-size:16px;font-weight:600;color:#d8c58a}
 .sale{color:#c8c4b8}.sale small{display:block;color:#9a988f}
 .mint{color:#9a988f}
+.ethusd{cursor:help}.ethusd .usd{display:none;margin-left:6px;color:#9a988f;font-weight:400;font-size:13px}
+.ethusd:hover .usd,.ethusd:focus .usd{display:inline}
 details{margin:12px 0}summary{cursor:pointer}
 .scroll{overflow-x:auto}table{border-collapse:collapse;font-size:13px}
 td,th{padding:5px 12px;text-align:right;border-bottom:1px solid #282a27}td:first-child,th:first-child{text-align:left}
@@ -28,6 +30,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#1b1d1b}
 <select id="mode"><option value="main">As main style</option><option value="any">Anywhere in top 3</option></select>
 <label>Min share % <input id="min" type="number" min="0" max="100" value="0"></label>
 <label><input id="listed" type="checkbox"> Listed only</label>
+<label><input id="y2019" type="checkbox"> Only 2019</label>
 <select id="sort"><option value="id">Token ID</option><option value="price">Price: low to high</option><option value="mint">Mint date: earliest first</option><option value="share">Share: high to low</option></select>
 <input id="token" type="number" placeholder="Token #">
 </div>
@@ -36,7 +39,8 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#1b1d1b}
 <script>
 const IMG='https://arweave.net/c3xsLGwgLX3QbMAo7Oi5KXXSn99lqpop24707ZQl3RM/';
 const $=id=>document.getElementById(id);
-let data,listings={},sales={},shown=60;
+let data,listings={},sales={},shown=60,ethUsd=null;
+const ETH_USD_SOURCE='https://api.coinbase.com/v2/prices/ETH-USD/spot';
 const eth=l=>l&&['ETH','WETH'].includes(l.currency)?l.price:Infinity;
 const share=(t,s)=>s?(t.t.find(x=>x[0]===s)?.[1]??0):t.t[0][1];
 const mintDate=m=>{const [y,mo,d]=String(m||'').split('-').map(Number);return y&&mo&&d?new Date(y,mo-1,d).toLocaleDateString():''};
@@ -66,9 +70,9 @@ function overview(){
   }));
 }
 function render(){
-  const s=$('style').value,any=$('mode').value==='any',min=+$('min').value,id=$('token').value;
-  let list=data.tokens.filter(t=>id!==''?t.id===+id:
-    (!s||(any?share(t,s)>0:t.t[0][0]===s))&&share(t,s)>=min&&(!$('listed').checked||listings[t.id]));
+  const s=$('style').value,any=$('mode').value==='any',min=+$('min').value,id=$('token').value,only2019=$('y2019').checked;
+  let list=data.tokens.filter(t=>(!only2019||String(t.m||'').startsWith('2019'))&&(id!==''?t.id===+id:
+    (!s||(any?share(t,s)>0:t.t[0][0]===s))&&share(t,s)>=min&&(!$('listed').checked||listings[t.id])));
   const by=$('sort').value;
   $('sortnote').hidden=by!=='price';
   // Price: ETH/WETH listings low to high; unlisted and other currencies after them, then token ID.
@@ -83,23 +87,42 @@ function render(){
     card.innerHTML=`<img loading="lazy" src="${IMG}${t.id}.png" alt="DeepBlack #${t.id}"><div><a target="_blank" rel="noopener" href="https://opensea.io/item/ethereum/${data.contract}/${t.id}">#${t.id} on OpenSea</a><div class="info" style="padding:4px 0"></div></div>`;
     const info=card.querySelector('.info');
     const line=(text,cls)=>{const d=document.createElement('span');d.style.display='block';d.textContent=text;if(cls)d.className=cls;info.append(d)};
+    const ethPrice=(amount,currency,prefix='')=>{
+      const d=document.createElement('span');
+      d.style.display='block';
+      const label=document.createElement('span');
+      label.textContent=`${prefix}${+amount.toFixed(4)} ${currency}`;
+      d.append(label);
+      // Current USD uses the Coinbase ETH-USD spot. WETH is treated as 1 ETH.
+      if(ethUsd&&['ETH','WETH'].includes(currency)){
+        d.classList.add('ethusd');
+        d.tabIndex=0;
+        const usd=document.createElement('span');
+        usd.className='usd';
+        usd.textContent=`$${(amount*ethUsd).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+        d.append(usd);
+        d.title=`${usd.textContent} at the current Coinbase ETH-USD spot of $${ethUsd}`;
+      }
+      return d;
+    };
     if(t.m)line(`Minted ${mintDate(t.m)}`,'mint');
-    if(l)line(`${+l.price.toFixed(4)} ${l.currency}`,'price');
+    if(l){const p=ethPrice(l.price,l.currency);p.classList.add('price');info.append(p)}
     const history=sales[t.id]||[];
     if(history.length){
       const last=history[0];
-      const sale=document.createElement('span');
-      sale.className='sale';
-      sale.style.display='block';
-      sale.textContent=`Last sale ${+last.price.toFixed(4)} ${last.currency}`;
+      const sale=ethPrice(last.price,last.currency,'Last sale ');
+      sale.classList.add('sale');
       const when=document.createElement('small');
       when.textContent=`${new Date(last.timestamp*1000).toLocaleDateString()} · ${history.length} sale${history.length===1?'':'s'}`;
       sale.append(when);
       info.append(sale);
       if(id!=='')history.slice(1).forEach(s=>{
-        const row=document.createElement('small');
+        const row=ethPrice(s.price,s.currency);
         row.style.display='block';
-        row.textContent=`${+s.price.toFixed(4)} ${s.currency} · ${new Date(s.timestamp*1000).toLocaleDateString()}`;
+        row.style.fontSize='';
+        const date=document.createElement('span');
+        date.textContent=` · ${new Date(s.timestamp*1000).toLocaleDateString()}`;
+        row.append(date);
         info.append(row);
       });
     }
@@ -122,6 +145,15 @@ async function loadSales(){
     }
   }catch(e){}
 }
+async function loadEthUsd(){
+  try{
+    const r=await fetch(ETH_USD_SOURCE,{cache:'no-store'});
+    if(!r.ok)throw new Error('ETH-USD rate unavailable');
+    const j=await r.json();
+    const n=Number(j?.data?.amount);
+    ethUsd=j?.data?.currency==='USD'&&n>0?n:null;
+  }catch(e){ethUsd=null}
+}
 async function loadListings(){
   try{
     const r=await fetch('listings.php',{cache:'no-store'});
@@ -138,7 +170,7 @@ async function loadListings(){
 (async()=>{
   data=await (await fetch('data.json')).json();
   for(const s of data.styles)$('style').add(new Option(s,s));
-  for(const i of ['style','mode','min','listed','sort','token'])$(i).addEventListener('input',()=>{shown=60;render()});
+  for(const i of ['style','mode','min','listed','y2019','sort','token'])$(i).addEventListener('input',()=>{shown=60;render()});
   $('listed').addEventListener('change',e=>{
     if(e.target.checked)$('sort').value='price';
     else if($('sort').value==='price')$('sort').value='id';
@@ -146,6 +178,7 @@ async function loadListings(){
   });
   $('more').onclick=()=>{shown+=60;render()};
   await loadSales();
+  await loadEthUsd();
   await loadListings();
   setInterval(loadListings,300000);
 })();
