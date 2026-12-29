@@ -1,2 +1,5 @@
 owners.json
 owners.json.tmp
+owners-build.json
+owners-build.json.tmp
+owners-build.lock
