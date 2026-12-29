@@ -28,8 +28,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#1b1d1b}
 <thead><tr><th>Style</th><th>Main style</th><th>≥50%</th><th>≥90%</th><th>Owners</th><th>Avg 2024</th><th>Avg 2025</th><th>Avg 2026</th><th>Listed</th><th>Floor (ETH)</th></tr></thead><tbody id="overview"></tbody></table></div></details>
 <div class="controls">
 <select id="style"><option value="">All styles</option></select>
-<select id="mode"><option value="main">As main style</option><option value="any">Anywhere in top 3</option></select>
-<label>Min share % <input id="min" type="number" min="0" max="100" value="0"></label>
+<select id="owners"><option value="">All owners</option></select>
 <label><input id="listed" type="checkbox"> Listed only</label>
 <label><input id="y2019" type="checkbox"> Only 2019</label>
 <select id="sort"><option value="id">Token ID</option><option value="price">Price: low to high</option><option value="mint">Mint date: earliest first</option><option value="share">Share: high to low</option></select>
@@ -40,7 +39,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#1b1d1b}
 <script>
 const IMG='https://arweave.net/c3xsLGwgLX3QbMAo7Oi5KXXSn99lqpop24707ZQl3RM/';
 const $=id=>document.getElementById(id);
-let data,listings={},sales={},offers={},offersReady=false,shown=60,ethUsd=null;
+let data,listings={},sales={},offers={},owners={},offersReady=false,shown=60,ethUsd=null;
 const ETH_USD_SOURCE='https://api.coinbase.com/v2/prices/ETH-USD/spot';
 const eth=l=>l&&['ETH','WETH'].includes(l.currency)?l.price:Infinity;
 const share=(t,s)=>s?(t.t.find(x=>x[0]===s)?.[1]??0):t.t[0][1];
@@ -66,14 +65,15 @@ function overview(){
     for(const v of [s,main.length,main.filter(t=>t.t[0][1]>=50).length,main.filter(t=>t.t[0][1]>=90).length,
       new Set(main.map(t=>t.o)).size,avgEth(s,2024),avgEth(s,2025),avgEth(s,2026),sale.length,isFinite(floor)?+floor.toFixed(4):'–'])
       tr.insertCell().textContent=v;
-    tr.onclick=()=>{$('style').value=s;$('mode').value='main';shown=60;render()};
+    tr.onclick=()=>{$('style').value=s;shown=60;render()};
     return tr;
   }));
 }
 function render(){
-  const s=$('style').value,any=$('mode').value==='any',min=+$('min').value,id=$('token').value,only2019=$('y2019').checked;
-  let list=data.tokens.filter(t=>(!only2019||String(t.m||'').startsWith('2019'))&&(id!==''?t.id===+id:
-    (!s||(any?share(t,s)>0:t.t[0][0]===s))&&share(t,s)>=min&&(!$('listed').checked||listings[t.id])));
+  const s=$('style').value,owner=$('owners').value,id=$('token').value,only2019=$('y2019').checked;
+  const owned=owner&&owners[owner]?new Set((owners[owner].tokens||[]).map(String)):null;
+  let list=data.tokens.filter(t=>(!only2019||String(t.m||'').startsWith('2019'))&&(!owned||owned.has(String(t.id)))&&(id!==''?t.id===+id:
+    (!s||t.t[0][0]===s)&&(!$('listed').checked||listings[t.id])));
   const by=$('sort').value;
   $('sortnote').hidden=by!=='price';
   // Price: ETH/WETH listings low to high; unlisted and other currencies after them, then token ID.
@@ -190,7 +190,15 @@ async function loadOffers(){
 (async()=>{
   data=await (await fetch('data.json')).json();
   for(const s of data.styles)$('style').add(new Option(s,s));
-  for(const i of ['style','mode','min','listed','y2019','sort','token'])$(i).addEventListener('input',()=>{shown=60;render()});
+  try{
+    const r=await fetch('owners.json',{cache:'no-store'});
+    if(r.ok){
+      owners=await r.json();
+      const rows=Object.entries(owners).sort((a,b)=>(b[1].count-a[1].count)||String(a[1].label).localeCompare(String(b[1].label)));
+      for(const [address,owner] of rows)$('owners').add(new Option(`${owner.label} (${owner.count})`,address));
+    }
+  }catch(e){owners={}}
+  for(const i of ['style','owners','listed','y2019','sort','token'])$(i).addEventListener('input',()=>{shown=60;render()});
   $('listed').addEventListener('change',e=>{
     if(e.target.checked)$('sort').value='price';
     else if($('sort').value==='price')$('sort').value='id';
