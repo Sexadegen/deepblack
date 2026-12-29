@@ -13,7 +13,8 @@ input[type=number]{width:80px}
 .card div{padding:10px;font-size:13px}.card a{color:inherit}
 .price{font-size:16px;font-weight:600;color:#d8c58a}
 .sale{color:#c8c4b8}.sale small{display:block;color:#9a988f}
-.mint{color:#9a988f}
+.mint,.offer.none{color:#9a988f}
+.offer{color:#c8c4b8}
 .ethusd{cursor:help}.ethusd .usd{display:none;margin-left:6px;color:#9a988f;font-weight:400;font-size:13px}
 .ethusd:hover .usd,.ethusd:focus .usd{display:inline}
 details{margin:12px 0}summary{cursor:pointer}
@@ -39,7 +40,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#1b1d1b}
 <script>
 const IMG='https://arweave.net/c3xsLGwgLX3QbMAo7Oi5KXXSn99lqpop24707ZQl3RM/';
 const $=id=>document.getElementById(id);
-let data,listings={},sales={},shown=60,ethUsd=null;
+let data,listings={},sales={},offers={},offersReady=false,shown=60,ethUsd=null;
 const ETH_USD_SOURCE='https://api.coinbase.com/v2/prices/ETH-USD/spot';
 const eth=l=>l&&['ETH','WETH'].includes(l.currency)?l.price:Infinity;
 const share=(t,s)=>s?(t.t.find(x=>x[0]===s)?.[1]??0):t.t[0][1];
@@ -116,16 +117,24 @@ function render(){
       when.textContent=`${new Date(last.timestamp*1000).toLocaleDateString()} · ${history.length} sale${history.length===1?'':'s'}`;
       sale.append(when);
       info.append(sale);
-      if(id!=='')history.slice(1).forEach(s=>{
-        const row=ethPrice(s.price,s.currency);
-        row.style.display='block';
-        row.style.fontSize='';
-        const date=document.createElement('span');
-        date.textContent=` · ${new Date(s.timestamp*1000).toLocaleDateString()}`;
-        row.append(date);
-        info.append(row);
-      });
     }
+    if(offersReady){
+      const offer=offers[t.id];
+      if(offer){
+        const row=ethPrice(offer.price,offer.currency,'Highest offer ');
+        row.classList.add('offer');
+        info.append(row);
+      }else line('No offer','offer none');
+    }
+    if(history.length&&id!=='')history.slice(1).forEach(s=>{
+      const row=ethPrice(s.price,s.currency);
+      row.style.display='block';
+      row.style.fontSize='';
+      const date=document.createElement('span');
+      date.textContent=` · ${new Date(s.timestamp*1000).toLocaleDateString()}`;
+      row.append(date);
+      info.append(row);
+    });
     t.t.filter(x=>x[1]>0).forEach(([n,v])=>line(`${n} ${v}%`));
     return card;
   }));
@@ -167,6 +176,17 @@ async function loadListings(){
   }catch(e){$('status').textContent='Listings unavailable: '+e.message}
   overview();render();
 }
+async function loadOffers(){
+  try{
+    const r=await fetch('offers.php',{cache:'no-store'});
+    if(!r.ok)throw new Error('offers.php failed');
+    const j=await r.json();
+    const now=Date.now()/1000;
+    offers=Object.fromEntries(Object.entries(j.offers||{}).filter(([,o])=>!o.ends||o.ends>now));
+    offersReady=true;
+  }catch(e){offers={};offersReady=false}
+  render();
+}
 (async()=>{
   data=await (await fetch('data.json')).json();
   for(const s of data.styles)$('style').add(new Option(s,s));
@@ -179,7 +199,7 @@ async function loadListings(){
   $('more').onclick=()=>{shown+=60;render()};
   await loadSales();
   await loadEthUsd();
-  await loadListings();
-  setInterval(loadListings,300000);
+  await Promise.all([loadListings(),loadOffers()]);
+  setInterval(()=>{loadListings();loadOffers()},300000);
 })();
 </script></body></html>
